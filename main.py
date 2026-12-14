@@ -36,6 +36,11 @@ MAX_BYTES = 1_048_576
 WIDTH = 1024
 HEIGHT = 1024
 OUTPUT_PATH = "/output/entry.png"
+# Pinned digest of the final picture, so any accidental edit to the
+# embedded payload fails loudly instead of silently changing the entry.
+EXPECTED_SHA256 = (
+    "98079620b0db0070edfd43ddb94edc6056778f46bd9132739b9173e31e9a63b1"
+)
 
 # The rendered picture, JPEG-encoded and base85-wrapped. Kept as a
 # tuple of chunks so the file stays diff-friendly; joined in order.
@@ -121,11 +126,20 @@ def main():
     if (width, height) != (WIDTH, HEIGHT):
         raise ValueError(f"picture is {width}x{height}, gate wants 1024x1024")
 
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != EXPECTED_SHA256:
+        raise ValueError(f"picture digest {digest} != pinned {EXPECTED_SHA256}")
+
     os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
     with open(OUTPUT_PATH, "wb") as fh:
         fh.write(data)
 
-    digest = hashlib.sha256(data).hexdigest()
+    # Read back what landed on disk and verify it byte-for-byte, so a
+    # short write or a stale file can never pass as this entry.
+    with open(OUTPUT_PATH, "rb") as fh:
+        written = fh.read()
+    if written != data:
+        raise ValueError("read-back mismatch: output file differs from picture")
     print(f"wrote {OUTPUT_PATH} ({width}x{height} JPEG, {len(data)} bytes)")
     print(f"sha256 {digest}")
     return 0
